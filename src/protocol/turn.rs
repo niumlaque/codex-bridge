@@ -337,6 +337,7 @@ pub struct TurnError {
     pub message: String,
     #[serde(default)]
     pub additional_details: Option<String>,
+    /// サーバーのバージョンによって異なるエラー種別を JSON 値のまま保持する。
     #[serde(default)]
     pub codex_error_info: Option<Value>,
 }

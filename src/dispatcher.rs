@@ -542,6 +542,89 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_turn_completion_preserves_spend_limit_error_info() {
+        let (shared, _) = ready_shared();
+        let mut events = shared.subscribe();
+
+        for code in [
+            "usageLimitExceeded",
+            "apiKeySpendLimitExceeded",
+            "projectSpendLimitExceeded",
+            "organizationSpendLimitExceeded",
+        ] {
+            let waiter = shared.begin_turn(ThreadId::new("thread")).unwrap();
+            shared.bind_turn_id(TurnId::new("turn")).unwrap();
+            shared
+                .dispatch(json!({
+                    "method": "turn/completed",
+                    "params": {
+                        "threadId": "thread",
+                        "turn": {
+                            "id": "turn",
+                            "status": "failed",
+                            "items": [],
+                            "error": {"message": "Limit exceeded", "codexErrorInfo": code}
+                        }
+                    }
+                }))
+                .await
+                .unwrap();
+
+            let Event::TurnCompleted(event) = events.try_recv().unwrap() else {
+                panic!("expected turn completion notification");
+            };
+            assert_eq!(
+                event.turn.error.unwrap().codex_error_info,
+                Some(json!(code))
+            );
+
+            let outcome = waiter.await.unwrap().unwrap();
+            assert_eq!(
+                outcome.turn.error.unwrap().codex_error_info,
+                Some(json!(code))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn realtime_notifications_preserve_old_and_new_session_input_payloads() {
+        let (shared, _) = ready_shared();
+        let mut events = shared.subscribe();
+
+        for (item_type, reason) in [
+            ("sessionEndInputSaved", None),
+            ("sessionInputSaved", Some("sessionEnd")),
+            ("sessionInputSaved", Some("chunk")),
+        ] {
+            let mut item = json!({
+                "id": "item",
+                "realtimeSessionId": "session",
+                "type": item_type,
+                "input": "hello",
+                "input_item_id": "input-item",
+                "source_event_ids": ["source-event"]
+            });
+            if let Some(reason) = reason {
+                item["reason"] = json!(reason);
+            }
+
+            for method in [
+                "thread/realtime/item/started",
+                "thread/realtime/item/completed",
+            ] {
+                let raw = json!({"method": method, "params": {"threadId": "thread", "item": item}});
+                shared.dispatch(raw.clone()).await.unwrap();
+                let Event::GenericNotification(event) = events.try_recv().unwrap() else {
+                    panic!("expected generic notification");
+                };
+                assert_eq!(event.method, method);
+                assert_eq!(event.params, raw["params"]);
+                assert_eq!(event.raw, raw);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn server_requests_preserve_raw_payloads_and_result_kind_checks() {
         let (shared, _) = ready_shared();
         let mut events = shared.subscribe();
