@@ -539,6 +539,7 @@ mod tests {
                         panic!("expected thread/start request");
                     };
                     assert_eq!(value["method"], "thread/start");
+                    assert!(value["params"].get("approvalsReviewer").is_none());
                     client
                         .inner
                         .dispatch(json!({"id": value["id"], "result": result}))
@@ -550,6 +551,10 @@ mod tests {
                 assert_eq!(outcome.thread_id.as_str(), "thread");
                 assert_eq!(outcome.model, "model");
                 assert_eq!(outcome.model_provider, "provider");
+                assert!(matches!(
+                    outcome.approvals_reviewer,
+                    ApprovalsReviewer::User
+                ));
                 assert_eq!(outcome.cwd, "/workspace");
             } else {
                 assert!(matches!(
@@ -574,10 +579,11 @@ mod tests {
             );
             let result = json!({
                 "thread": {"id": "existing", "turns": []},
+                "itemsRevision": "revision-1",
                 "model": "resumed-model",
                 "reasoningEffort": "high",
                 "approvalPolicy": "on-request",
-                "approvalsReviewer": "user",
+                "approvalsReviewer": "auto_review",
                 "sandbox": {"type": "readOnly", "networkAccess": false},
                 "cwd": "/resumed-workspace",
                 "modelProvider": "resumed-provider"
@@ -596,7 +602,10 @@ mod tests {
             thread.approval_policy,
             AskForApproval::Simple(SimpleApprovalPolicy::OnRequest)
         ));
-        assert!(matches!(thread.approvals_reviewer, ApprovalsReviewer::User));
+        assert!(matches!(
+            thread.approvals_reviewer,
+            ApprovalsReviewer::AutoReview
+        ));
         assert!(matches!(
             thread.sandbox,
             SandboxPolicy::ReadOnly {
@@ -703,6 +712,7 @@ mod tests {
         let turns = vec![
             json!({
                 "id": "turn-z",
+                "clientTurnId": "client-turn-z",
                 "status": "completed",
                 "itemsView": "full",
                 "items": [
@@ -716,6 +726,7 @@ mod tests {
                         "id": "item-a",
                         "type": "agentMessage",
                         "text": "Answer",
+                        "fileEnvironment": {"environmentId": "local", "workspaceRoots": ["/workspace"]},
                         "phase": "final_answer",
                         "futureField": {"values": [1, null]}
                     }
@@ -786,7 +797,7 @@ mod tests {
                 items_view: None,
             },
             json!({"threadId": "saved-thread"}),
-            json!({"result": {"data": []}}),
+            json!({"result": {"data": [], "itemsRevision": "revision-1"}}),
         )
         .await
         .unwrap();
@@ -888,6 +899,47 @@ mod tests {
         let outcome = outcome.unwrap();
         assert_eq!(outcome.turn_id.as_str(), "turn");
         assert_eq!(outcome.final_agent_message(), Some("final"));
+    }
+
+    #[tokio::test]
+    async fn dynamic_tool_calls_still_accept_content_items() {
+        let (client, mut outgoing, _) = ready_client();
+        let params = json!({
+            "threadId": "thread", "turnId": "turn", "callId": "call",
+            "tool": "get_board", "arguments": {}
+        });
+        let mut extended = params.clone();
+        extended["supportedResultFormat"] = json!("structuredContent");
+        let result = json!({
+            "success": true,
+            "contentItems": [{"type": "inputText", "text": "ok"}]
+        });
+        for (id, params) in [("legacy", params), ("extended", extended)] {
+            client
+                .inner
+                .dispatch(json!({
+                    "id": id, "method": "item/tool/call", "params": params
+                }))
+                .await
+                .unwrap();
+            let pending = client.pending_server_requests();
+            let [request] = pending.as_slice() else {
+                panic!("expected one pending tool call");
+            };
+            assert_eq!(request.kind, ServerRequestKind::Known);
+            assert_eq!(request.params, params);
+            let response = ServerRequestResult::new(result.clone());
+            let ((), message) = tokio::join!(
+                async {
+                    client
+                        .respond_server_request(request.id.clone(), response)
+                        .await
+                        .unwrap()
+                },
+                acknowledge_next_message(&mut outgoing),
+            );
+            assert_eq!(message, json!({"id": id, "result": result}));
+        }
     }
 
     #[tokio::test]

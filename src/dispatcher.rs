@@ -478,6 +478,16 @@ mod tests {
                 true,
             ),
             (
+                json!({"method": "thread/sample/textDelta", "params": {"requestId": 1, "delta": "text"}}),
+                true,
+            ),
+            (
+                json!({"method": "mcpServer/startupStatus/updated", "params": {
+                    "name": "server", "status": "ready", "durationMs": 50
+                }}),
+                true,
+            ),
+            (
                 json!({"method": "thread/section/changed", "params": {"threadId": "thread", "sectionId": null}}),
                 true,
             ),
@@ -551,6 +561,7 @@ mod tests {
             "apiKeySpendLimitExceeded",
             "projectSpendLimitExceeded",
             "organizationSpendLimitExceeded",
+            "gatewaySpendLimitExceeded",
         ] {
             let waiter = shared.begin_turn(ThreadId::new("thread")).unwrap();
             shared.bind_turn_id(TurnId::new("turn")).unwrap();

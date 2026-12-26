@@ -369,6 +369,22 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_tool_content_items_match_checked_in_schema() {
+        for success in [true, false] {
+            let result = ServerRequestResult::new(json!({
+                "success": success,
+                "contentItems": [{"type": "inputText", "text": "tool output"}]
+            }));
+            crate::protocol::schema::validate_test_document(
+                include_str!("../../schema/DynamicToolCallResponse.json"),
+                &result.as_value(),
+                "DynamicToolCallResponse",
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
     fn typed_result_shapes_follow_checked_in_schema() {
         assert_eq!(
             ServerRequestResult::command_execution_approval(

@@ -479,11 +479,19 @@ mod tests {
     fn final_agent_message_uses_last_authoritative_item() {
         let turn: Turn = serde_json::from_value(json!({
             "id": "turn-1",
+            "clientTurnId": "client-turn-1",
             "status": "completed",
             "items": [
                 {"id": "a", "type": "agentMessage", "text": "first"},
                 {"id": "r", "type": "reasoning"},
-                {"id": "b", "type": "agentMessage", "text": "last"}
+                {
+                    "id": "b", "type": "agentMessage", "text": "last",
+                    "fileEnvironment": {"environmentId": "local", "workspaceRoots": ["/workspace"]},
+                    "moderation": {
+                        "moderated": false,
+                        "promptWellbeingResults": [{"inputItemId": "input", "labels": [], "scores": {}}]
+                    }
+                }
             ]
         }))
         .unwrap();
@@ -492,6 +500,7 @@ mod tests {
             turn_id: turn.id.clone(),
             turn,
         };
+        assert_eq!(outcome.turn_id.as_str(), "turn-1");
         assert_eq!(outcome.final_agent_message(), Some("last"));
     }
 
@@ -507,6 +516,15 @@ mod tests {
                 "status": "completed"
             }),
             json!({"id": "user-1", "type": "userMessage", "content": [{"text": 1}]}),
+            json!({
+                "id": "output-1", "type": "functionCallOutput", "name": "get_board",
+                "output": "ok", "kind": "toolResult", "isSteer": true
+            }),
+            json!({
+                "id": "image-1", "type": "imageGeneration", "status": "completed",
+                "imageMetadata": {"width": 512},
+                "inputImages": [{"path": "C:\\images\\input.png", "sha256": "ab".repeat(32)}]
+            }),
             json!({"id": "new-1", "type": "futureItem", "details": 42}),
         ] {
             let item = serde_json::from_value::<ThreadItem>(raw.clone()).unwrap();

@@ -152,7 +152,7 @@ pub struct ThreadStartParams {
     /// approval policy override。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval_policy: Option<AskForApproval>,
-    /// approval reviewer override。
+    /// 承認の判断を担当する主体。省略時はサーバーの設定に従い、`auto_review` になる場合もある。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approvals_reviewer: Option<ApprovalsReviewer>,
     /// model へ渡す base instruction override。
@@ -267,7 +267,7 @@ pub struct ThreadTurnsListParams {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTurnsListResponse {
-    /// app-server が返した順序のまま保持した turn の JSON。
+    /// app-server が返した順序と各 turn の追加フィールドを保持した JSON。
     #[serde(deserialize_with = "deserialize_thread_turns")]
     pub data: Vec<Value>,
     /// 次ページを取得するためのカーソル。履歴の末尾では `None`。
@@ -280,6 +280,7 @@ fn deserialize_thread_turns<'de, D: Deserializer<'de>>(
     let Value::Array(turns) = Value::deserialize(deserializer)? else {
         return Err(serde::de::Error::custom("turn data must be an array"));
     };
+    // 旧 Turn と ThreadTurnsListTurn に共通する必須フィールドだけを検証する。
     for turn in &turns {
         if !turn.get("id").is_some_and(Value::is_string) {
             return Err(serde::de::Error::custom("turn id must be a string"));
@@ -348,5 +349,6 @@ mod tests {
         assert_eq!(value["dynamicTools"][0]["type"], "function");
         assert_eq!(value["dynamicTools"][0]["name"], "get_board");
         assert!(value["dynamicTools"][0].get("deferLoading").is_none());
+        assert!(value["dynamicTools"][0].get("outputSchema").is_none());
     }
 }
